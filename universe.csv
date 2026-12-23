@@ -1,0 +1,103 @@
+ticker,name,sector
+NVDA,NVIDIA,Technologijos
+AAPL,Apple,Technologijos
+MSFT,Microsoft,Technologijos
+AVGO,Broadcom,Technologijos
+ORCL,Oracle,Technologijos
+AMD,AMD,Technologijos
+CRM,Salesforce,Technologijos
+ADBE,Adobe,Technologijos
+CSCO,Cisco,Technologijos
+IBM,IBM,Technologijos
+QCOM,Qualcomm,Technologijos
+TXN,Texas Instruments,Technologijos
+INTC,Intel,Technologijos
+MU,Micron,Technologijos
+AMAT,Applied Materials,Technologijos
+LRCX,Lam Research,Technologijos
+KLAC,KLA,Technologijos
+NOW,ServiceNow,Technologijos
+INTU,Intuit,Technologijos
+PLTR,Palantir,Technologijos
+ANET,Arista Networks,Technologijos
+PANW,Palo Alto Networks,Technologijos
+CRWD,CrowdStrike,Technologijos
+SNOW,Snowflake,Technologijos
+SMCI,Super Micro,Technologijos
+ARM,Arm Holdings,Technologijos
+TSM,TSMC,Technologijos
+ASML,ASML,Technologijos
+SHOP,Shopify,Technologijos
+UBER,Uber,Technologijos
+GOOGL,Alphabet,Ryšiai
+META,Meta,Ryšiai
+NFLX,Netflix,Ryšiai
+DIS,Disney,Ryšiai
+TMUS,T-Mobile,Ryšiai
+VZ,Verizon,Ryšiai
+T,AT&T,Ryšiai
+CMCSA,Comcast,Ryšiai
+AMZN,Amazon,Vartojimas
+TSLA,Tesla,Vartojimas
+HD,Home Depot,Vartojimas
+MCD,McDonald's,Vartojimas
+NKE,Nike,Vartojimas
+SBUX,Starbucks,Vartojimas
+LOW,Lowe's,Vartojimas
+BKNG,Booking,Vartojimas
+TJX,TJX,Vartojimas
+ABNB,Airbnb,Vartojimas
+GM,General Motors,Vartojimas
+F,Ford,Vartojimas
+WMT,Walmart,Būtinieji
+COST,Costco,Būtinieji
+PG,Procter & Gamble,Būtinieji
+KO,Coca-Cola,Būtinieji
+PEP,PepsiCo,Būtinieji
+PM,Philip Morris,Būtinieji
+MDLZ,Mondelez,Būtinieji
+JPM,JPMorgan,Finansai
+BAC,Bank of America,Finansai
+WFC,Wells Fargo,Finansai
+GS,Goldman Sachs,Finansai
+MS,Morgan Stanley,Finansai
+C,Citigroup,Finansai
+BRK-B,Berkshire Hathaway,Finansai
+V,Visa,Finansai
+MA,Mastercard,Finansai
+AXP,American Express,Finansai
+PYPL,PayPal,Finansai
+BLK,BlackRock,Finansai
+SCHW,Charles Schwab,Finansai
+COIN,Coinbase,Finansai
+HOOD,Robinhood,Finansai
+LLY,Eli Lilly,Sveikata
+UNH,UnitedHealth,Sveikata
+JNJ,Johnson & Johnson,Sveikata
+ABBV,AbbVie,Sveikata
+MRK,Merck,Sveikata
+PFE,Pfizer,Sveikata
+TMO,Thermo Fisher,Sveikata
+ABT,Abbott,Sveikata
+AMGN,Amgen,Sveikata
+ISRG,Intuitive Surgical,Sveikata
+NVO,Novo Nordisk,Sveikata
+GILD,Gilead,Sveikata
+CAT,Caterpillar,Pramonė
+GE,GE Aerospace,Pramonė
+BA,Boeing,Pramonė
+HON,Honeywell,Pramonė
+UNP,Union Pacific,Pramonė
+RTX,RTX,Pramonė
+LMT,Lockheed Martin,Pramonė
+DE,Deere,Pramonė
+UPS,UPS,Pramonė
+XOM,Exxon Mobil,Energetika
+CVX,Chevron,Energetika
+COP,ConocoPhillips,Energetika
+NEE,NextEra Energy,Komunalinės
+VST,Vistra,Komunalinės
+LIN,Linde,Žaliavos
+FCX,Freeport-McMoRan,Žaliavos
+AMT,American Tower,Nekilnojamasis turtas
+PLD,Prologis,Nekilnojamasis turtas
