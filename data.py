@@ -17,7 +17,7 @@ NEW_YORK = ZoneInfo("America/New_York")
 VILNIUS = ZoneInfo("Europe/Vilnius")
 YAHOO = "https://query1.finance.yahoo.com"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
-PRICE_COLUMNS = ["ticker", "date", "open", "high", "low", "close", "volume", "adj"]
+PRICE_COLUMNS = ["ticker", "date", "open", "high", "low", "close", "volume", "adj", "div"]
 HISTORY_DAYS = 420  # 12 mėn. grąžai ir 200 d. vidurkiui
 MARKET, VIX = "SPY", "^VIX"
 
@@ -43,6 +43,7 @@ def parse_chart(ticker: str, result: dict, now: dt.datetime, days: int = HISTORY
     day = lambda ts: dt.datetime.fromtimestamp(ts, tz).strftime("%Y-%m-%d")
     skip = _in_progress_day(now)
     adjusted = (result["indicators"].get("adjclose") or [{}])[0].get("adjclose") or []
+    paid = {day(d["date"]): d["amount"] for d in ((result.get("events") or {}).get("dividends") or {}).values()}
     bars = {}
     for i, ts in enumerate(result["timestamp"]):
         o, h, l, c, v = (quote[k][i] for k in ("open", "high", "low", "close", "volume"))
@@ -54,14 +55,14 @@ def parse_chart(ticker: str, result: dict, now: dt.datetime, days: int = HISTORY
             continue
         # „adj“ – uždarymo kaina, pakoreguota dėl dividendų: jos reikia teisingai grąžai.
         a = adjusted[i] if i < len(adjusted) and adjusted[i] is not None else c
-        bars[date] = [ticker, date, o, h, l, c, int(v), a]
+        bars[date] = [ticker, date, o, h, l, c, int(v), a, paid.get(date, 0.0)]
     return [bars[d] for d in sorted(bars)][-days:]
 
 
 def _fetch_chart(ticker: str) -> dict | None:
     for attempt in range(3):
         try:
-            r = requests.get(f"{YAHOO}/v8/finance/chart/{ticker}", params={"range": "2y", "interval": "1d"},
+            r = requests.get(f"{YAHOO}/v8/finance/chart/{ticker}", params={"range": "2y", "interval": "1d", "events": "div"},
                              headers=HEADERS, timeout=15)
             if r.status_code == 404:
                 return None
