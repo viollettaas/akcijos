@@ -34,6 +34,20 @@ def heatmap(signals: pd.DataFrame) -> go.Figure:
     return fig
 
 
+def growth(lines: pd.DataFrame, names: dict[str, tuple[str, str]]) -> go.Figure:
+    """names: stulpelis -> (pavadinimas, spalva)."""
+    fig = go.Figure()
+    for column, (name, color) in names.items():
+        fig.add_trace(go.Scatter(x=lines.date, y=lines[column], name=name, mode="lines", line=dict(color=color, width=2),
+                                 hovertemplate="%{y:,.0f} $"))
+    fig.update_xaxes(type="date", showgrid=False, tickfont=dict(color=MUTED))
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, tickfont=dict(color=MUTED), ticksuffix=" $")
+    fig.update_layout(height=340, margin=dict(l=0, r=8, t=8, b=0), hovermode="x unified", paper_bgcolor="rgba(0,0,0,0)",
+                      plot_bgcolor="rgba(0,0,0,0)", font=dict(color=TEXT), hoverlabel=dict(bgcolor="#121a29", bordercolor="#2b3750"),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0))
+    return fig
+
+
 def candles(bars: pd.DataFrame, ticker: str, days: int, show: set[str], trades: list[dict] | None = None) -> go.Figure:
     """bars – su indikatoriais; show – kurie sluoksniai įjungti: sma20, sma50, bb, vol, rsi, macd."""
     df = bars.tail(days)

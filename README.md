@@ -1,6 +1,6 @@
 # Akcijų prekybos dashboardas
 
-Streamlit programėlė: 102 didžiausių JAV akcijų balai, japoniškos žvakės, prekybos disbalansas, naujienos,
+Streamlit programėlė: 102 didžiausių JAV akcijų stiprumas, kokybė, kaina ir rizika, bet kurios akcijos paieška, naujienos,
 Kongreso narių ir įmonių vadovų sandoriai. Tai informacija, ne finansinė rekomendacija.
 
 ## Paleidimas per Streamlit Community Cloud
@@ -23,9 +23,11 @@ streamlit run streamlit_app.py
 ## Failai
 
 - `streamlit_app.py` – puslapis
-- `akcijos_lib/data.py` – duomenų šaltiniai
-- `akcijos_lib/signals.py` – žvakių modeliai, balas, indikatoriai
-- `akcijos_lib/charts.py` – grafikai
-- `data/universe.csv` – akcijų sąrašas; jį galima keisti
-- `data/prices.csv` – atsarginės kainos, rodomos tik kai Yahoo Finance neatsako
-- `tests/` – testai (`pip install pytest`, tada `python -m pytest`)
+- `data.py` – duomenų šaltiniai
+- `vertinimas.py` – bendras balas, rizikos planas, rinkos fonas
+- `signals.py`, `charts.py` – žvakių signalai ir grafikai
+- `patikra.py` – balų patikrinimas istorijoje; rezultatai `patikra.csv` ir `patikra_kreives.csv`
+- `irasyti_zurnala.py` – kasdien papildo `zurnalas.csv` (paleidžia GitHub Actions)
+- `universe.csv` – akcijų sąrašas; jį galima keisti
+- `prices.csv`, `finansai.csv`, `rezultatu_datos.csv` – atsarginiai duomenys, kai šaltinis neatsako
+- `test_app.py` – testai (`pip install pytest`, tada `python -m pytest`)
