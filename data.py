@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATA_DIR = Path(__file__).resolve().parent
 NEW_YORK = ZoneInfo("America/New_York")
 VILNIUS = ZoneInfo("Europe/Vilnius")
 YAHOO = "https://query1.finance.yahoo.com"

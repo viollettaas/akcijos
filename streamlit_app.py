@@ -8,8 +8,9 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from akcijos_lib import charts, data
-from akcijos_lib.signals import add_indicators, compute_signals
+import charts
+import data
+from signals import add_indicators, compute_signals
 
 st.set_page_config(page_title="Akcijų prekybos dashboardas", page_icon="📈", layout="wide")
 st.markdown("""<style>
@@ -20,9 +21,35 @@ st.markdown("""<style>
 </style>""", unsafe_allow_html=True)
 
 
+REFRESH_SECONDS = 15 * 60  # kas kiek atidarytas puslapis pats atsinaujina
+CHECK_SECONDS = 60
+
+
+@st.cache_resource
+def memory() -> dict:
+    """Visiems lankytojams bendra atmintis: paskutinės pavykusios kainos ir neseniai nepavykusios užklausos."""
+    return {"prices": None, "failures": {}}
+
+
+def pause_after_failure(name: str, seconds: int, fetch):
+    """Po klaidos tos pačios užklausos kurį laiką nekartoja, kad atsinaujinantis puslapis nešvaistytų limito."""
+    failures = memory()["failures"]
+    if name in failures and time.time() - failures[name][0] < seconds:
+        raise data.DataError(failures[name][1])
+    try:
+        result = fetch()
+    except data.DataError as e:
+        failures[name] = (time.time(), str(e))
+        raise
+    failures.pop(name, None)
+    return result
+
+
 @st.cache_data(ttl=1800, show_spinner="Kraunamos naujausios kainos…")
 def get_prices(tickers: tuple[str, ...]) -> tuple[pd.DataFrame, dt.datetime]:
-    return data.fetch_prices(list(tickers)), dt.datetime.now(data.VILNIUS)
+    frame = pause_after_failure("prices", 300, lambda: data.fetch_prices(list(tickers)))
+    memory()["prices"] = (frame, dt.datetime.now(data.VILNIUS))
+    return memory()["prices"]
 
 
 @st.cache_data(show_spinner=False)
@@ -35,22 +62,24 @@ def get_news(query: str) -> list[dict]:
     return data.fetch_news(query)
 
 
-# Nemokamas Alpha Vantage raktas: 25 užklausos per dieną, 1 per sekundę. Todėl atsakymai laikomi 12 val.
+# Nemokamas Alpha Vantage raktas: 25 užklausos per dieną, 1 per sekundę. Todėl atsakymai laikomi 6–12 val.
 # Raktas į funkcijas neperduodamas kaip argumentas, kad nepatektų į podėlį.
-@st.cache_data(ttl=43200, show_spinner="Kraunami rinkos judėjimai…")
+@st.cache_data(ttl=21600, show_spinner="Kraunami rinkos judėjimai…")
 def get_movers() -> pd.DataFrame:
-    return data.fetch_movers(api_key())
+    return pause_after_failure("movers", 3600, lambda: data.fetch_movers(api_key()))
 
 
 @st.cache_data(ttl=43200, show_spinner="Kraunami Kongreso narių sandoriai…")
 def get_congress(symbol: str) -> pd.DataFrame:
-    return data.fetch_congress(symbol, api_key())
+    return pause_after_failure(f"congress {symbol}", 3600, lambda: data.fetch_congress(symbol, api_key()))
 
 
 @st.cache_data(ttl=43200, show_spinner="Kraunami vadovų sandoriai…")
 def get_insiders(symbol: str) -> pd.DataFrame:
-    time.sleep(1.2)
-    return data.fetch_insiders(symbol, api_key())
+    def fetch() -> pd.DataFrame:
+        time.sleep(1.2)
+        return data.fetch_insiders(symbol, api_key())
+    return pause_after_failure(f"insiders {symbol}", 3600, fetch)
 
 
 def api_key() -> str:
@@ -68,8 +97,10 @@ def need_key() -> None:
 universe = data.load_universe()
 try:
     prices, loaded_at = get_prices(tuple(universe.ticker))
+    fresh = True
 except data.DataError:
-    prices, loaded_at = data.load_price_snapshot(), None
+    prices, loaded_at = memory()["prices"] or (data.load_price_snapshot(), None)
+    fresh = False
 signals = get_signals(prices, universe)
 top, low = signals.iloc[0], signals.iloc[-1]
 last_date = signals.date.max()
@@ -79,13 +110,14 @@ label = lambda t: f"{t} – {names[t]}"
 head, button = st.columns([5, 1], vertical_alignment="center")
 head.title("Akcijų prekybos dashboardas")
 if button.button("Atnaujinti kainas", width="stretch"):
+    memory()["failures"].pop("prices", None)
     get_prices.clear()
     st.rerun()
 st.markdown(f"Paskutinė prekybos diena: **{last_date}**. Aukščiausią balą turi **{top.ticker}** ({top.score:.2f}), "
-            f"žemiausią **{low.ticker}** ({low.score:.2f})." + (f" Kainos įkeltos {loaded_at:%H:%M} Vilniaus laiku." if loaded_at else ""))
-if loaded_at is None:
-    st.error(f"Yahoo Finance dabar neatsako, todėl rodomos senesnės, kartu su programa išsaugotos {last_date} kainos. "
-             "Pabandykite vėliau mygtuku „Atnaujinti kainas“.")
+            f"žemiausią **{low.ticker}** ({low.score:.2f})." + (f" Kainos įkeltos {loaded_at:%m-%d %H:%M} Vilniaus laiku." if loaded_at else "")
+            + " Puslapis atsinaujina pats kas 15 min.")
+if not fresh:
+    st.error(f"Yahoo Finance dabar neatsako, todėl rodomos anksčiau išsaugotos {last_date} kainos. Puslapis pats bandys dar kartą.")
 st.warning("**Tai ne finansinė rekomendacija.** Pasiūlymai apskaičiuoti mechaniškai pagal techninius signalus ir yra tik informacija.")
 
 st.subheader("Patraukliausios akcijos šiandien")
@@ -131,8 +163,9 @@ with tab_market:
 
 with tab_stock:
     left, right = st.columns([2, 1])
-    options = list(universe.ticker[universe.ticker.isin(signals.ticker)])
-    ticker = left.selectbox("Akcija", options, index=options.index(top.ticker), format_func=label)
+    # Pasirinkimas laikomas atmintyje, kad atsinaujinus puslapiui ir pasikeitus pirmai vietai jis nedingtų.
+    st.session_state.setdefault("ticker", top.ticker)
+    ticker = left.selectbox("Akcija", list(universe.ticker), key="ticker", format_func=label)
     days = right.segmented_control("Laikotarpis, dienomis", [30, 60, 100], default=60) or 60
     layers = {"sma20": "20 d. vidurkis", "sma50": "50 d. vidurkis", "bb": "Bollinger juostos", "vol": "Apyvarta", "rsi": "RSI", "macd": "MACD"}
     show = st.pills("Rodyti grafike", list(layers), selection_mode="multi", default=["sma20", "sma50", "vol", "rsi"], format_func=layers.get)
@@ -156,8 +189,11 @@ with tab_stock:
     if insiders is not None:
         marks += [{"date": r["Data"], "buy": r["Veiksmas"] == "pirko", "text": f"{escape(r['Asmuo'])} (vadovas) {r['Veiksmas']}: {r['Akcijų']:,.0f} akc."}
                   for r in insiders.to_dict("records") if r["Veiksmas"] in ("pirko", "pardavė")]
-    bars = add_indicators(prices[prices.ticker == ticker])
-    st.plotly_chart(charts.candles(bars, ticker, days, set(show), marks), width="stretch", config={"displayModeBar": False})
+    bars = prices[prices.ticker == ticker]
+    if bars.empty:
+        st.info("Šios akcijos kainų dabar gauti nepavyko.")
+    else:
+        st.plotly_chart(charts.candles(add_indicators(bars), ticker, days, set(show), marks), width="stretch", config={"displayModeBar": False})
     st.caption("Žalia žvakė – diena baigta aukščiau nei prasidėjo, raudona – žemiau. RSI virš 70 rodo perpirktą, žemiau 30 – perparduotą akciją.")
     st.subheader("Žinomų žmonių sandoriai")
     if not api_key():
@@ -202,7 +238,21 @@ bulių ir meškų apžioja, plaktukas, krentanti žvaigždė, doji.
 **Prekybos disbalansas** yra apytikslis. Tikri biržos pavedimų duomenys mokami, todėl naudojami CMF20 ir kylančių dienų apyvartos dalis.
 
 **Šaltiniai.** Kainos ir naujienos: Yahoo Finance. Rinkos judėjimai, Kongreso narių ir vadovų sandoriai: Alpha Vantage.
-Kainos atnaujinamos atidarius puslapį, ne dažniau kaip kas 30 min. Dar nesibaigusi prekybos diena nerodoma.
+Atidarytas puslapis pats atsinaujina kas 15 min.: naujienos kas 15 min., kainos kas 30 min., rinkos judėjimai kas 6 val.,
+sandoriai kas 12 val. Rodomos tik pasibaigusios prekybos dienos, todėl nauja diena paprastai atsiranda po 23:10 Vilniaus laiku.
 
-Akcijų sąrašas yra faile `data/universe.csv`.
+Akcijų sąrašas yra faile `universe.csv`.
 """)
+
+
+st.session_state["drawn_at"] = time.time()
+
+
+@st.fragment(run_every=CHECK_SECONDS)
+def auto_refresh() -> None:
+    """Kas minutę patikrina, ar puslapis paseno. Skirtukas ir filtrai lieka tokie patys."""
+    if time.time() - st.session_state["drawn_at"] >= REFRESH_SECONDS:
+        st.rerun()
+
+
+auto_refresh()
