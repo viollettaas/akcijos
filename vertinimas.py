@@ -58,6 +58,32 @@ def price_metrics(prices: pd.DataFrame, universe: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def dividend_metrics(prices: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
+    """Dividendai už paskutinius metus. Kelių dienų poslinkis kalendoriuje neprideda ir neatima vienos ketvirčio išmokos."""
+    out = pd.DataFrame(index=pd.Index(tickers, name="ticker"), columns=["div_year", "div_yield", "div_count", "div_last", "div_date", "div_special"], dtype=object)
+    if "div" not in prices:
+        return out
+    for ticker, bars in prices[prices.ticker.isin(tickers)].groupby("ticker"):
+        paid, last = bars[bars["div"] > 0].sort_values("date"), bars.loc[bars.date.idxmax()]
+        # Vienkartinė papildoma išmoka (pvz., Costco) į įprastus metų dividendus neįtraukiama, bet parodoma atskirai.
+        # Pasikartojanti didelė suma (pvz., Nvidia) yra padidintas įprastas dividendas, o ne vienkartinis.
+        repeated = paid["div"].map(lambda x: paid["div"].between(x * 0.7, x * 1.3).sum() > 1)
+        special = (paid["div"] > 3 * paid["div"].median()) & ~repeated & (len(paid) > 3)
+        extra, paid = paid[special], paid[~special]
+        days = pd.to_datetime(paid.date)
+        gap = days.diff().dt.days.median() if len(paid) > 1 else 365
+        # Praleidus daugiau nei pusantro įprasto tarpo laikoma, kad išmokos sustabdytos.
+        if paid.empty or (pd.Timestamp(last.date) - days.iloc[-1]).days > 1.6 * gap:
+            out.loc[ticker, ["div_year", "div_yield", "div_count"]] = [0.0, 0.0, 0]
+            continue
+        # Metai su 20 dienų atsarga, nes išmokų datos kasmet šiek tiek juda; pernykštė to paties laiko išmoka nebeskaičiuojama.
+        year_paid = paid[((pd.Timestamp(last.date) - days).dt.days <= 385) & ((days.iloc[-1] - days).dt.days <= 345)]
+        year, count = year_paid["div"].sum(), len(year_paid)
+        recent = extra[pd.to_datetime(extra.date) > pd.Timestamp(last.date) - pd.Timedelta(days=365)]
+        out.loc[ticker] = [year, year / last.close * 100, count, paid["div"].iloc[-1], paid.date.iloc[-1], recent["div"].sum()]
+    return out.astype({"div_special": float, "div_year": float, "div_yield": float, "div_count": float, "div_last": float})
+
+
 def fundamental_metrics(fund: pd.DataFrame, price: pd.Series, universe: pd.DataFrame, fx: dict[str, float],
                         price_currency: dict[str, str] | None = None) -> pd.DataFrame:
     """Augimas, marža, skola ir kaina. Finansų įmonėms skola ir pinigų srautas nevertinami: ten jie reiškia kitką."""
@@ -107,6 +133,7 @@ def evaluate(prices: pd.DataFrame, fund: pd.DataFrame, universe: pd.DataFrame, f
     """Bendras balas – stiprumo, kokybės ir kainos vidurkis. Trūkstant bent vieno, bendro balo nėra."""
     p = price_metrics(prices, universe)
     out = p.join(fundamental_metrics(fund, p.price, universe, fx, price_currency))
+    out = out.join(dividend_metrics(prices, list(universe.ticker)))
     out["total"] = out[list(PILLARS)].mean(axis=1, skipna=False)
     out = universe.set_index("ticker")[["name", "sector"]].join(out).sort_values("total", ascending=False, kind="stable")
     out["place"] = out.total.rank(ascending=False, method="first")
