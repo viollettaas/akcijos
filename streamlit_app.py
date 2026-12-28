@@ -126,8 +126,12 @@ def api_key() -> str:
 
 
 def need_key() -> None:
-    st.info("Šiai daliai reikia nemokamo Alpha Vantage rakto. Streamlit Cloud atidarykite App settings → Secrets ir įrašykite "
-            '`ALPHAVANTAGE_API_KEY = "jūsų raktas"`.')
+    """Paaiškina, kaip gauti ir įrašyti nemokamą raktą."""
+    st.info("""**Šiai daliai reikia nemokamo Alpha Vantage rakto.** Be jo programa duomenų gauti negali.
+
+1. Atidarykite [Alpha Vantage puslapį](https://www.alphavantage.co/support/#api-key), įrašykite el. paštą ir gausite raktą. Jei seną pametėte, tiesiog pasiimkite naują.
+2. Streamlit Cloud prie šios programos atidarykite **Settings → Secrets**.
+3. Įrašykite `ALPHAVANTAGE_API_KEY = "jūsų raktas"` ir išsaugokite. Rakto niekam nesiųskite ir nekelkite į GitHub.""")
 
 
 universe = data.load_universe()
@@ -166,6 +170,15 @@ def pe_text(r) -> str:
     return "nuostolis" if r.loss else show_number(r.pe, "{:.1f}")
 
 
+def dividend_text(r, money: str = "$") -> str:
+    if not known(r.div_year):
+        return "nėra duomenų"
+    if not r.div_year:
+        return "nemoka"
+    extra = f" + vienkartinė {r.div_special:,.2f} {money}" if known(r.div_special) and r.div_special > 0 else ""
+    return f"{r.div_year:,.2f} {money} per metus ({r.div_yield:.1f} %){extra}"
+
+
 def warnings_for(r) -> list[str]:
     """Trumpi įspėjimai, kuriuos verta pamatyti prieš balą."""
     out = []
@@ -181,6 +194,20 @@ def warnings_for(r) -> list[str]:
     if known(r.volatility) and r.volatility > 60:
         out.append(f"Labai svyruojanti akcija ({r.volatility:.0f} % per metus)")
     return out
+
+
+def load_trades(symbol: str) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    """Kongreso narių ir įmonės vadovų sandoriai. Kiekvienai naujai akcijai – 2 užklausos, todėl kviečiama tik paprašius."""
+    congress = insiders = None
+    try:
+        congress = get_congress(symbol)
+    except data.DataError as e:
+        st.warning(f"Kongreso sandoriai neįkelti. {e}")
+    try:
+        insiders = get_insiders(symbol)
+    except data.DataError as e:
+        st.warning(f"Vadovų sandoriai neįkelti. {e}")
+    return congress, insiders
 
 
 def show_news(items: list[dict]) -> None:
@@ -228,19 +255,22 @@ if best.empty:
 for col, r in zip(st.columns(5), best.head(5).itertuples()):
     facts = [("Bendras balas", f"{r.total:.0f} / 100", ""), ("Stiprumas", show_number(r.strength), ""), ("Įmonės kokybė", show_number(r.quality), ""),
              ("Kaina (pigumas)", show_number(r.value), ""), ("Ramumas (rizika)", show_number(r.risk), ""),
-             ("12 mėn. prieš S&P 500", pct(r.vs_market12), tint(r.vs_market12)), ("P/E", pe_text(r), ""), ("Akcijos kaina", f"{r.price:,.2f} $", ""),
+             ("12 mėn. prieš S&P 500", pct(r.vs_market12), tint(r.vs_market12)), ("P/E", pe_text(r), ""), ("Dividendai", "nemoka" if r.div_yield == 0 else show_number(r.div_yield, "{:.1f} %"), ""), ("Akcijos kaina", f"{r.price:,.2f} $", ""),
              ("Stop (2 × ATR)", f"{max(r.price - 2 * r.atr, 0):,.2f} $", "")]
     col.markdown(f'<div class="pick"><div class="m">{r.place:.0f} vieta · {escape(r.sector)}</div><div class="t">{escape(r.ticker)}</div>'
                  f'<div class="m">{escape(r.name)}</div><dl>'
                  + "".join(f'<dt>{escape(k)}</dt><dd style="color:{c or "inherit"}">{escape(v)}</dd>' for k, v, c in facts) + "</dl>"
                  + "".join(f'<div class="w">⚠ {escape(w)}</div>' for w in warnings_for(r)) + "</div>", unsafe_allow_html=True)
 
-tab_market, tab_stock, tab_proof, tab_news, tab_about = st.tabs(
-    ["Visos akcijos", "Akcijos paieška", "Ar balas veikia?", "Naujienos", "Kaip skaičiuojama"])
+tab_market, tab_stock, tab_trades, tab_proof, tab_news, tab_about = st.tabs(
+    ["Rinkos žemėlapis ir balai", "Akcijos grafikas ir paieška", "Politikai ir vadovai (insideriai)", "Ar balas veikia?", "Naujienos", "Kaip skaičiuojama"])
 
 with tab_market:
     sector = st.selectbox("Sektorius", ["Visi sektoriai", *sorted(universe.sector.unique())])
     shown = signals if sector == "Visi sektoriai" else signals[signals.sector == sector]
+    st.subheader("Rinkos žemėlapis")
+    st.caption("Spalva rodo paskutinės dienos pokytį, langelio dydis – tos dienos apyvartą doleriais.")
+    st.plotly_chart(charts.heatmap(shown), width="stretch", config={"displayModeBar": False})
     num = st.column_config.NumberColumn
     rated = ranking if sector == "Visi sektoriai" else ranking[ranking.sector == sector]
     rated = rated.assign(earnings=[earnings.get(t) for t in rated.ticker])
@@ -248,7 +278,7 @@ with tab_market:
     st.caption("Balai nuo 0 iki 100 rodo vietą tarp sąrašo akcijų: 50 – vidurys. Bendras balas yra stiprumo, kokybės ir kainos vidurkis. "
                "Rizika į jį neįeina: ji lemia, kiek pirkti.")
     bar = lambda name, **kw: st.column_config.ProgressColumn(name, min_value=0, max_value=100, format="%.0f", **kw)
-    st.dataframe(rated[["place", "ticker", "name", "sector", "total", "strength", "quality", "value", "risk", "vs_market3", "vs_market6", "vs_market12",
+    st.dataframe(rated[["place", "ticker", "name", "sector", "total", "strength", "quality", "value", "risk", "div_year", "div_yield", "vs_market3", "vs_market6", "vs_market12",
                         "growth", "margin", "debt_years", "pe", "volatility", "earnings", "price"]].replace(float("inf"), None),
                  hide_index=True, width="stretch", height=460, column_config={
         "place": num("Vieta", format="%d"), "ticker": "Akcija", "name": "Pavadinimas", "sector": "Sektorius", "total": bar("Bendras balas"),
@@ -257,10 +287,9 @@ with tab_market:
         "vs_market6": num("6 mėn. prieš S&P, %", format="%+.1f"), "vs_market12": num("12 mėn. prieš S&P, %", format="%+.1f"),
         "growth": num("Pajamų augimas, %", format="%+.1f"), "margin": num("Marža, %", format="%.1f"),
         "debt_years": num("Skola / metų pelnas", format="%.1f"), "pe": num("P/E", format="%.1f"),
+        "div_year": num("Dividendai per metus, $", format="%.2f", help="Vienai akcijai. 0 – dividendų nemoka."),
+        "div_yield": num("Dividendai, %", format="%.2f", help="Metų dividendai, palyginti su akcijos kaina, prieš mokesčius"),
         "volatility": num("Svyravimas per metus, %", format="%.0f"), "earnings": "Kita ataskaita", "price": num("Kaina, $", format="%.2f")})
-    st.subheader("Rinkos žemėlapis")
-    st.caption("Spalva rodo paskutinės dienos pokytį, langelio dydis – tos dienos apyvartą doleriais.")
-    st.plotly_chart(charts.heatmap(shown), width="stretch", config={"displayModeBar": False})
     st.subheader(f"Trumpalaikiai grafiko signalai ({len(shown)})")
     st.caption("Tai ankstesnis balas su žvakių modeliais. Istorijoje jis naudos nedavė, todėl į bendrą balą neįeina.")
     table = shown[["rank", "ticker", "name", "sector", "score", "pattern", "chg1", "relvol", "cmf20", "up_share", "chg5", "chg_period",
@@ -326,10 +355,28 @@ with tab_stock:
         except data.DataError as e:
             bars = prices.iloc[:0]
             st.warning(str(e))
+    layers = {"sma20": "20 d. vidurkis", "sma50": "50 d. vidurkis", "bb": "Bollinger juostos", "vol": "Apyvarta", "rsi": "RSI", "macd": "MACD"}
+    show = st.pills("Rodyti grafike", list(layers), selection_mode="multi", default=["sma20", "sma50", "vol", "rsi"], format_func=layers.get)
+
+    congress = insiders = None
+    if api_key() and st.toggle("Žymėti grafike politikų ir vadovų sandorius", help="Vienai akcijai sunaudoja 2 iš 25 nemokamų dienos užklausų"):
+        congress, insiders = load_trades(ticker)
+    marks = []
+    if congress is not None:
+        marks += [{"date": r["Sandorio data"], "buy": r["Veiksmas"] == "pirko", "text": f"{escape(r['Politikas'])} (Kongresas) {r['Veiksmas']}: {r['Suma, $']} $"}
+                  for r in congress.to_dict("records") if r["Veiksmas"] in ("pirko", "pardavė")]
+    if insiders is not None:
+        marks += [{"date": r["Data"], "buy": r["Veiksmas"] == "pirko", "text": f"{escape(r['Asmuo'])} (vadovas) {r['Veiksmas']}: {r['Akcijų']:,.0f} akc."}
+                  for r in insiders.to_dict("records") if r["Veiksmas"] in ("pirko", "pardavė")]
+    if bars.empty:
+        st.info("Šios akcijos kainų dabar gauti nepavyko.")
+    else:
+        st.plotly_chart(charts.candles(add_indicators(bars), ticker, days, set(show), marks), width="stretch", config={"displayModeBar": False})
+    st.caption("Žalia žvakė – diena baigta aukščiau nei prasidėjo, raudona – žemiau. RSI virš 70 rodo perpirktą, žemiau 30 – perparduotą akciją.")
     row = next(table[table.ticker == ticker].itertuples(), None)
     if row is not None and not bars.empty:
         title = names[ticker] if listed else chosen["name"]
-        st.subheader(f"{ticker} – {title}")
+        st.subheader(f"{ticker} – {title}: vertinimas")
         if not listed:
             st.caption("Šios akcijos sąraše nėra. Balai rodo, kur ji atsidurtų tarp mūsų 102 didelių JAV įmonių."
                        + (" Tai fondas, todėl įmonės finansų jis neturi." if chosen["fund"] else "")
@@ -359,8 +406,11 @@ with tab_stock:
         middle.dataframe(facts([("Pajamų augimas per metus", pct(row.growth)),
                                 ("Grynoji marža" if row.sector == vertinimas.FINANCE else "Veiklos marža", show_number(row.margin, "{:.1f} %")),
                                 ("Grynoji skola", debt), ("P/E", pe_text(row)), ("Veiklos pelno pajamingumas", show_number(row.core_yield, "{:.1f} %")),
-                                ("Laisvų pinigų pajamingumas", show_number(row.fcf_yield, "{:.1f} %")), ("Finansai iki", row.period if known(row.period) else "nėra duomenų"),
-                                ("Kita ataskaita", earnings.get(ticker) or "data nežinoma")]), hide_index=True, width="stretch")
+                                ("Laisvų pinigų pajamingumas", show_number(row.fcf_yield, "{:.1f} %")), ("Dividendai vienai akcijai", dividend_text(row, money)),
+                                ("Paskutinė išmoka", f"{row.div_last:,.2f} {money}, {row.div_date}" if known(row.div_last) else "–"),
+                                ("Išmokų per paskutinius metus", f"{row.div_count:.0f}" if known(row.div_last) else "–"), ("Finansai iki", row.period if known(row.period) else "nėra duomenų"),
+                                ("Kita ataskaita", earnings.get(ticker) or "data nežinoma")]), hide_index=True, width="stretch", height="content")
+        middle.caption("Dividendų suma – prieš mokesčius, pagal jau paskirtas išmokas. Išmokos data – diena, nuo kurios nusipirkus akciją tos išmokos nebegausite.")
         right.markdown("**Rizikos planas**")
         account = right.number_input(f"Sąskaitos dydis, {money}", min_value=0.0, value=10000.0, step=500.0)
         risk_pct = right.number_input("Rizika vienam sandoriui, %", min_value=0.1, max_value=10.0, value=1.0, step=0.5)
@@ -376,49 +426,6 @@ with tab_stock:
             if plan["shares"] == 0:
                 notes.insert(0, "Tokiai rizikai net viena akcija per brangi.")
             right.caption(" ".join(notes))
-    layers = {"sma20": "20 d. vidurkis", "sma50": "50 d. vidurkis", "bb": "Bollinger juostos", "vol": "Apyvarta", "rsi": "RSI", "macd": "MACD"}
-    show = st.pills("Rodyti grafike", list(layers), selection_mode="multi", default=["sma20", "sma50", "vol", "rsi"], format_func=layers.get)
-
-    congress = insiders = None
-    # Užklausos taupomos: sandoriai kraunami tik paprašius.
-    want_trades = bool(api_key()) and st.toggle("Rodyti politikų ir vadovų sandorius", help="Vienai akcijai sunaudoja 2 iš 25 nemokamų dienos užklausų")
-    if want_trades:
-        try:
-            congress = get_congress(ticker)
-        except data.DataError as e:
-            st.warning(f"Kongreso sandoriai neįkelti. {e}")
-        try:
-            insiders = get_insiders(ticker)
-        except data.DataError as e:
-            st.warning(f"Vadovų sandoriai neįkelti. {e}")
-    marks = []
-    if congress is not None:
-        marks += [{"date": r["Sandorio data"], "buy": r["Veiksmas"] == "pirko", "text": f"{escape(r['Politikas'])} (Kongresas) {r['Veiksmas']}: {r['Suma, $']} $"}
-                  for r in congress.to_dict("records") if r["Veiksmas"] in ("pirko", "pardavė")]
-    if insiders is not None:
-        marks += [{"date": r["Data"], "buy": r["Veiksmas"] == "pirko", "text": f"{escape(r['Asmuo'])} (vadovas) {r['Veiksmas']}: {r['Akcijų']:,.0f} akc."}
-                  for r in insiders.to_dict("records") if r["Veiksmas"] in ("pirko", "pardavė")]
-    if bars.empty:
-        st.info("Šios akcijos kainų dabar gauti nepavyko.")
-    else:
-        st.plotly_chart(charts.candles(add_indicators(bars), ticker, days, set(show), marks), width="stretch", config={"displayModeBar": False})
-    st.caption("Žalia žvakė – diena baigta aukščiau nei prasidėjo, raudona – žemiau. RSI virš 70 rodo perpirktą, žemiau 30 – perparduotą akciją.")
-    st.subheader("Žinomų žmonių sandoriai")
-    if not api_key():
-        need_key()
-    elif not want_trades:
-        st.caption("Įjunkite jungiklį virš grafiko, kad matytumėte Kongreso narių ir įmonės vadovų sandorius.")
-    for title, note, frame in (("JAV Kongreso nariai", "Privalo paskelbti per 45 dienas, todėl duomenys vėluoja.", congress),
-                               ("Įmonės vadovai ir dideli akcininkai", "Naujausi 30 sandorių. Grafike žymimi tik tikri pirkimai ir pardavimai, be atlygio akcijomis ir mokesčių.", insiders)):
-        if frame is not None:
-            st.markdown(f"**{title}**")
-            st.caption(note)
-            if frame.empty:
-                st.write("Sandorių nėra.")
-            else:
-                st.dataframe(frame, hide_index=True, width="stretch", column_config={
-                    "Akcijų": num(format="localized"), "Kaina, $": num(format="%.2f")})
-
     st.subheader("Naujienos apie šią akciją")
     try:
         own_news = [n for n in get_news(ticker) if ticker in n["tickers"]][:6]
@@ -428,6 +435,29 @@ with tab_stock:
         if not own_news:
             st.write("Naujienų nerasta.")
         show_news(own_news)
+
+with tab_trades:
+    st.subheader("Ką perka ir parduoda politikai ir įmonių vadovai")
+    if not api_key():
+        need_key()
+    else:
+        symbol = st.selectbox("Kurios akcijos sandoriai", list(universe.ticker), key="trade_ticker", format_func=lambda t: label(t) if t in names else t,
+                              accept_new_options=True,
+                              help="Galite įrašyti ir JAV akcijos simbolį, kurio sąraše nėra")
+        if st.toggle("Rodyti sandorius", key="trades_on", help="Vienai akcijai sunaudoja 2 iš 25 nemokamų dienos užklausų. Atsakymai saugomi 12 val."):
+            congress, insiders = load_trades(symbol.strip().upper())
+            for title, note, frame in (("JAV Kongreso nariai", "Privalo paskelbti per 45 dienas, todėl duomenys vėluoja.", congress),
+                                       ("Įmonės vadovai ir dideli akcininkai", "Naujausi 30 sandorių. Grafike žymimi tik tikri pirkimai ir pardavimai, be atlygio akcijomis ir mokesčių.", insiders)):
+                if frame is not None:
+                    st.markdown(f"**{title}**")
+                    st.caption(note)
+                    if frame.empty:
+                        st.write("Sandorių nėra.")
+                    else:
+                        st.dataframe(frame, hide_index=True, width="stretch", column_config={
+                            "Akcijų": num(format="localized"), "Kaina, $": num(format="%.2f")})
+        else:
+            st.caption("Įjunkite jungiklį. Vienai akcijai reikia 2 užklausų, o nemokamas raktas leidžia 25 per dieną.")
 
 with tab_proof:
     checks, lines = pd.read_csv(data.DATA_DIR / "patikra.csv", dtype={"list": str}), pd.read_csv(data.DATA_DIR / "patikra_kreives.csv")
@@ -491,6 +521,8 @@ with tab_about:
 Sektoriuose, kuriuose mažiau nei 5 įmonės, lyginama su visu sąrašu. Finansų įmonėms skola ir laisvi pinigai nevertinami. Berkshire bendro balo neturi, nes Yahoo duomenys apie jos akcijų skaičių netinka.
 
 **Rizikos planas.** Stop yra 2 įprasti dienos svyravimai (ATR, 14 d.) žemiau kainos. Akcijų kiekis toks, kad suveikus stop prarastumėte ne daugiau, nei nurodėte, ir viena akcija neviršytų 20 % sąskaitos.
+
+**Dividendai** – paskutinių metų išmokos vienai akcijai prieš mokesčius. Į balą jie neįeina atskirai, bet grąža skaičiuojama kartu su jais. Įmonė gali išmokas bet kada pakeisti.
 
 **Rezultatų datos** yra iš Alpha Vantage. Dalis jų numatomos, ne patvirtintos, o kai kurių įmonių nėra, todėl prieš pirkdami pasitikrinkite įmonės svetainėje.
 
